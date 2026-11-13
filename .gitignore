@@ -11,6 +11,8 @@ coverage.xml
 htmlcov/
 build/
 dist/
+.env*
+.DS_Store
 
 
 experimental-resource/*

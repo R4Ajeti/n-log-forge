@@ -207,9 +207,11 @@ configure(reloadEnvironment=True)         # replaces the environment snapshot
 ```
 
 The environment is trimmed and read once at initialization. Missing, empty, and
-whitespace-only values are absent. No `.env` file is loaded. A reload replaces
-the complete environment snapshot, including variables removed since the prior
-read, while retaining runtime overrides.
+whitespace-only values are absent. Use [env_example](env_example) to prepare a local
+`.env`, and export its settings in the shell before initializing the library.
+`ENVIRONMENT_PATH` is for shell activation. A reload replaces the complete
+environment snapshot, including variables removed since the prior read, while
+retaining runtime overrides.
 
 Every candidate source is validated before publication, including settings
 shadowed by a higher-precedence source and Sentry settings while Sentry is
