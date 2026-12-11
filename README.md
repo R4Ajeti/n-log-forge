@@ -351,8 +351,10 @@ the words. `packageName` overrides only this display label.
 
 Header line breaks, delimiters, and terminal controls are escaped. Requested
 tracebacks and stack information follow on readable escaped lines. Metadata is
-sorted by key; values use compact JSON so strings and nested structures remain
-unambiguous. The metadata separator is omitted when no metadata exists.
+sorted by key. Values use compact JSON so strings and nested structures remain
+unambiguous. Keys with lone Unicode surrogates use JSON escapes so the record
+can be written to strict UTF-8 stderr. The metadata separator is omitted when
+no metadata exists.
 
 Facade metadata keys must be strings. Keys duplicated across `extra` and keyword
 metadata, standard `LogRecord` fields (including `message` and `asctime`), and

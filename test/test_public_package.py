@@ -146,6 +146,32 @@ def test_pyproject_declares_distribution_layout_extra_and_minimum_python() -> No
     assert set(wheel["packages"]) == {"n_log_forge"}
 
 
+def test_console_quotes_surrogate_metadata_keys_on_strict_utf8_stderr() -> None:
+    script = r'''
+import sys
+
+from n_log_forge import getLogger, shutdown
+
+sys.stderr.reconfigure(encoding="utf-8", errors="strict")
+getLogger("example.worker").info(
+    "Metadata captured", extra={"early\ud800": 1, "late\udcff": 2, "café": 3}
+)
+assert shutdown()
+'''
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=_PROJECT_ROOT,
+        env=_clean_environment(),
+        capture_output=True,
+        encoding="utf-8",
+        timeout=10,
+        check=True,
+    )
+    assert completed.stderr.endswith(
+        'Metadata captured | café=3 "early\\ud800"=1 "late\\udcff"=2\n'
+    )
+
+
 def test_sync_async_example_runs_offline_through_the_public_api() -> None:
     completed = subprocess.run(
         [sys.executable, "-m", "example.sync_async"],

@@ -43,7 +43,7 @@ def _following_lines(value: str) -> str:
     return "\n".join(escape_header(line) for line in value.splitlines())
 
 
-_PLAIN_METADATA_KEY = re.compile(r"[^\s=|\\\x00-\x1f\x7f-\x9f]+\Z")
+_PLAIN_METADATA_KEY = re.compile(r"[^\s=|\\\x00-\x1f\x7f-\x9f\ud800-\udfff]+\Z")
 
 
 def _metadata_key(value: str) -> str:
