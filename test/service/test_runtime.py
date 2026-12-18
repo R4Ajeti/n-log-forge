@@ -878,3 +878,43 @@ def test_remote_failure_does_not_suppress_console_and_recursive_capture_is_block
     sentry.emit_error = KeyboardInterrupt()
     with pytest.raises(KeyboardInterrupt):
         logger.error("interrupt")
+
+
+def test_owned_handler_honors_a_replacement_record_returned_by_a_filter(
+    harness: RuntimeHarness,
+) -> None:
+    harness.runtime.configure({"level": "info"})
+    handler = owned_handlers(harness.runtime)[0]
+
+    def redact(record: logging.LogRecord) -> logging.LogRecord | bool:
+        if record.msg == "drop":
+            return False
+        replacement = logging.makeLogRecord(record.__dict__)
+        replacement.msg = "redacted"
+        return replacement
+
+    handler.addFilter(redact)
+    logger = logging.getLogger(harness.name("filter"))
+    logger.error("secret")
+    logger.error("drop")
+    assert [event.message for event in harness.factory.instances[0].events] == ["redacted"]
+
+
+def test_lifecycle_reports_failure_and_recovers_when_no_worker_can_start(
+    harness: RuntimeHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    harness.runtime.configure({"timestampFormat": "first"})
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", refuse)
+        assert harness.runtime.flush(0.1) is False
+        harness.runtime.configure({"timestampFormat": "second"})
+        assert harness.runtime.shutdown(0.1) is False
+        assert owned_handlers(harness.runtime) == []
+    assert harness.runtime.shutdown(1.0) is True
+    assert [provider.close_finished.is_set() for provider in harness.factory.instances] == [
+        True,
+        True,
+    ]

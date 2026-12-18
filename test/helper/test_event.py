@@ -6,6 +6,8 @@ from types import TracebackType
 import pytest
 
 from n_log_forge.core.constant.event_constant import (
+    EXCEPTION_MAX_FRAMES_INT,
+    EXCEPTION_MAX_TEXT_LENGTH_INT,
     METADATA_MAX_ITEMS_INT,
     METADATA_MAX_STRING_LENGTH_INT,
 )
@@ -195,3 +197,30 @@ def test_broken_existing_exception_text_is_safely_snapshotted():
     value = record()
     value.exc_text = BrokenText()
     assert make_event(value).exception_text == "<BrokenText: <unavailable>>"
+
+
+def test_long_tracebacks_keep_the_outermost_and_raising_frames():
+    def descend_through_a_descriptively_named_function(remaining):
+        if remaining == 0:
+            raise ValueError("actual failure")
+        ascend_through_a_descriptively_named_function(remaining - 1)
+
+    def ascend_through_a_descriptively_named_function(remaining):
+        descend_through_a_descriptively_named_function(remaining)
+
+    try:
+        descend_through_a_descriptively_named_function(300)
+    except ValueError:
+        event = make_event(record("Failed", exc_info=sys.exc_info()))
+
+    assert len(event.exception_text) == EXCEPTION_MAX_TEXT_LENGTH_INT
+    assert event.exception_text.startswith("Traceback (most recent call last):")
+    assert "\n<truncated>\n" in event.exception_text
+    assert event.exception_text.endswith("ValueError: actual failure")
+    frames = thaw(event.exception)["values"][-1]["stacktrace"]["frames"]
+    assert len(frames) == EXCEPTION_MAX_FRAMES_INT
+    assert frames[0]["function"] == (
+        "test_long_tracebacks_keep_the_outermost_and_raising_frames"
+    )
+    raising_line = descend_through_a_descriptively_named_function.__code__.co_firstlineno + 2
+    assert frames[-1]["lineno"] == raising_line

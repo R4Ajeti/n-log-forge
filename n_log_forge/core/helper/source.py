@@ -12,8 +12,8 @@ from pathlib import Path
 from types import FrameType
 
 from ..constant.event_constant import (
-    CORE_PACKAGE_MODULE_STR,
     DISPLAY_CACHE_SIZE_INT,
+    IMPORT_BOOTSTRAP_FILENAME_PARTS_TUPLE,
     MAIN_MODULE_STR,
     MODULE_FILE_KEY_STR,
     MODULE_NAME_KEY_STR,
@@ -49,6 +49,39 @@ def _module_source(frame: FrameType) -> str:
     return MAIN_MODULE_STR
 
 
+def _is_module(frame: FrameType, package: str) -> bool:
+    module = frame.f_globals.get(MODULE_NAME_KEY_STR, "")
+    return isinstance(module, str) and (module == package or module.startswith(package + "."))
+
+
+def _is_skipped_by_logging(frame: FrameType) -> bool:
+    """Mirror the frames that ``Logger.findCaller`` never counts."""
+    filename = frame.f_code.co_filename
+    return frame.f_globals.get(MODULE_NAME_KEY_STR) == STANDARD_LOGGING_MODULE_STR or all(
+        part in filename for part in IMPORT_BOOTSTRAP_FILENAME_PARTS_TUPLE
+    )
+
+
+def logging_stacklevel(stacklevel: int) -> int:
+    """Translate a caller stacklevel for a ``Logger.log`` call made by our caller.
+
+    Standard logging counts this library's own frames, such as the wrapper of a
+    timed function. Include them so the record names the application frame.
+    """
+    frame: FrameType | None = sys._getframe(1)
+    counted = 0
+    try:
+        while frame is not None and stacklevel > 0:
+            if not _is_skipped_by_logging(frame):
+                counted += 1
+                if not _is_module(frame, PACKAGE_MODULE_STR):
+                    stacklevel -= 1
+            frame = frame.f_back
+        return counted + max(0, stacklevel)
+    finally:
+        del frame
+
+
 def resolve_caller(stacklevel: int = 1, stack_info: bool = False) -> Caller:
     """Resolve the user's selected frame, skipping library and logging internals."""
     if isinstance(stacklevel, bool) or not isinstance(stacklevel, int) or stacklevel < 1:
@@ -57,16 +90,10 @@ def resolve_caller(stacklevel: int = 1, stack_info: bool = False) -> Caller:
     selected: FrameType | None = None
     try:
         while frame is not None:
-            module = frame.f_globals.get(MODULE_NAME_KEY_STR, "")
-            internal = isinstance(module, str) and (
-                module == PACKAGE_MODULE_STR
-                or module.startswith(PACKAGE_MODULE_STR + ".")
-                or module == CORE_PACKAGE_MODULE_STR
-                or module.startswith(CORE_PACKAGE_MODULE_STR + ".")
-                or module == STANDARD_LOGGING_MODULE_STR
-                or module.startswith(STANDARD_LOGGING_MODULE_STR + ".")
-            )
-            if not internal:
+            if not (
+                _is_module(frame, PACKAGE_MODULE_STR)
+                or _is_module(frame, STANDARD_LOGGING_MODULE_STR)
+            ):
                 selected = frame
                 stacklevel -= 1
                 if stacklevel <= 0:

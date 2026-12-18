@@ -90,7 +90,8 @@ except Exception:
 
 Exception type, message, chain, traceback, caller information, timing, and
 metadata are snapshotted before remote dispatch. `exc_info` and `stack_info`
-remain independent controls.
+remain independent controls. Traceback text over 65,536 characters and stacks over
+100 frames lose their middle, never the outermost or the raising frames.
 
 ### Standard logging interoperability
 
@@ -308,6 +309,9 @@ unconfigured children, `logger.disabled`, `logging.disable()`, logger filters,
 `propagate=False`, or descendant handlers. Adjust the relevant standard logger
 when the host intentionally suppresses such records.
 
+Filters added to the owned handler follow the standard contract: they may reject
+a record or return a replacement, such as a redacted copy, for owned delivery.
+
 The package remembers gates it changes and restores them when the corresponding
 rule disappears, root management is disabled, or shutdown occurs. A detectable
 later host change is respected rather than overwritten.
@@ -456,7 +460,8 @@ Timeouts must be finite, nonnegative numbers and form one total budget across
 providers. `flush` returns whether currently queued owned work drained without
 known drops; it cannot prove durable remote delivery. `shutdown` stops intake,
 detaches the owned handler, restores managed logging state, and attempts bounded
-drain/cleanup. Both return `False` on failure or timeout.
+drain/cleanup. Both return `False` on failure or timeout, including when no worker
+thread can start. A process without `stderr` has no console output to drain.
 
 Shutdown is idempotent. Busy resources are not closed beneath in-flight users,
 and a later shutdown can complete timed-out cleanup. After shutdown, facade

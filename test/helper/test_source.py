@@ -49,3 +49,10 @@ def test_no_first_caller_cache_between_global_sources():
         namespace = {"__name__": name, "resolve": resolve_caller}
         exec("caller = resolve()", namespace)
         assert namespace["caller"].source == name
+
+
+@pytest.mark.parametrize("name", ["core", "core.views"])
+def test_application_package_named_core_is_not_library_internal(name):
+    namespace = {"__name__": name, "resolve": resolve_caller}
+    exec("caller = resolve()", namespace)
+    assert namespace["caller"].source == name

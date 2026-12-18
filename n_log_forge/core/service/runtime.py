@@ -13,7 +13,7 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from ..constant.configuration_constant import OMITTED
@@ -50,6 +50,15 @@ def _timeout(value: float) -> float:
     if not math.isfinite(number) or number < 0:
         raise ValueError("timeout must be a finite nonnegative number")
     return number
+
+
+def _start_worker(target: Callable[[], None]) -> bool:
+    """Start a daemon worker; report exhaustion or interpreter exit as a failure."""
+    try:
+        threading.Thread(target=target, name=LIFECYCLE_THREAD_NAME_STR, daemon=True).start()
+    except RuntimeError:
+        return False
+    return True
 
 
 @dataclass(eq=False)
@@ -90,9 +99,11 @@ class DispatchHandler(logging.Handler):
     def handle(self, record: logging.LogRecord) -> bool:
         # Standard Handler.handle serializes emit under its RLock. Our immutable
         # snapshots and providers own synchronization, so avoid that extra lock.
-        if not self.filter(record):
+        accepted = self.filter(record)
+        if not accepted:
             return False
-        self.emit(record)
+        # A filter may return a replacement record, for example a redacted copy.
+        self.emit(accepted if isinstance(accepted, logging.LogRecord) else record)
         return True
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -348,7 +359,8 @@ class Runtime:
             finally:
                 job.done.set()
 
-        threading.Thread(target=cleanup, name=LIFECYCLE_THREAD_NAME_STR, daemon=True).start()
+        if not _start_worker(cleanup):
+            job.done.set()  # a later shutdown can retry
 
     def _flush_job(self, resource: _Resource, deadline: float) -> _Job:
         if resource.flushing and not resource.flushing.done.is_set():
@@ -367,7 +379,10 @@ class Runtime:
                     self._release(resource)
                 job.done.set()
 
-        threading.Thread(target=drain, name=LIFECYCLE_THREAD_NAME_STR, daemon=True).start()
+        if not _start_worker(drain):
+            with self._state:
+                self._release(resource)
+            job.done.set()
         return job
 
     def flush(self, timeout: float) -> bool:

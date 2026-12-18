@@ -104,16 +104,22 @@ class ConsoleProvider:
             line += "\n" + _following_lines(event.stack_info)
         return line
 
+    def _target(self) -> TextIO | None:
+        """Return the current stream; a windowed or detached process may have none."""
+        return self._stream if self._stream is not None else sys.stderr
+
     def emit(self, event: Event) -> None:
         output = self.format(event)
         with self._lock:
-            stream = self._stream if self._stream is not None else sys.stderr
-            stream.write(output + "\n")
+            stream = self._target()
+            if stream is not None:
+                stream.write(output + "\n")
 
     def flush(self, timeout: float = 2.0) -> bool:
         with self._lock:
-            stream = self._stream if self._stream is not None else sys.stderr
-            stream.flush()
+            stream = self._target()
+            if stream is not None:
+                stream.flush()
         return True
 
     def close(self, timeout: float = 2.0) -> bool:

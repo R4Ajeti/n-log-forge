@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import traceback
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,6 +18,7 @@ from ..constant.event_constant import (
     EXCEPTION_MAX_FRAMES_INT,
     EXCEPTION_MAX_TEXT_LENGTH_INT,
     EXCEPTION_MODULE_KEY_STR,
+    EXCEPTION_OUTER_FRAMES_INT,
     EXCEPTION_STACKTRACE_KEY_STR,
     EXCEPTION_TYPE_KEY_STR,
     EXCEPTION_VALUE_KEY_STR,
@@ -59,6 +61,28 @@ def _bounded_text(text: str, limit: int = METADATA_MAX_STRING_LENGTH_INT) -> str
     if len(text) <= limit:
         return text
     return text[: max(0, limit - len(METADATA_TRUNCATED_STR))] + METADATA_TRUNCATED_STR
+
+
+def _bounded_traceback_text(text: str) -> str:
+    """Bound long traceback text while keeping its final lines, which name the error."""
+    if len(text) <= EXCEPTION_MAX_TEXT_LENGTH_INT:
+        return text
+    marker = f"\n{METADATA_TRUNCATED_STR}\n"
+    kept = EXCEPTION_MAX_TEXT_LENGTH_INT - len(marker)
+    head = kept // 2
+    return text[:head] + marker + text[head - kept :]
+
+
+def _bounded_frames(current: TracebackType | None) -> list[TracebackType]:
+    """Keep the outermost and innermost frames; the innermost one raised the error."""
+    outer: list[TracebackType] = []
+    inner: deque[TracebackType] = deque(
+        maxlen=EXCEPTION_MAX_FRAMES_INT - EXCEPTION_OUTER_FRAMES_INT
+    )
+    while current is not None:
+        (outer if len(outer) < EXCEPTION_OUTER_FRAMES_INT else inner).append(current)
+        current = current.tb_next
+    return [*outer, *inner]
 
 
 def _safe_representation(value: Any) -> str:
@@ -213,15 +237,13 @@ def _exception_snapshot(
         except Exception:
             message = _safe_representation(current)
         frames: list[FrozenValue] = []
-        frame_traceback = current_traceback
-        while frame_traceback is not None and len(frames) < EXCEPTION_MAX_FRAMES_INT:
+        for frame_traceback in _bounded_frames(current_traceback):
             code = frame_traceback.tb_frame.f_code
             frames.append(MappingProxyType({
                 FRAME_FILENAME_KEY_STR: code.co_filename,
                 FRAME_LINENO_KEY_STR: frame_traceback.tb_lineno,
                 FRAME_FUNCTION_KEY_STR: code.co_name,
             }))
-            frame_traceback = frame_traceback.tb_next
         value: dict[str, FrozenValue] = {
             EXCEPTION_TYPE_KEY_STR: type(current).__name__,
             EXCEPTION_VALUE_KEY_STR: message,
@@ -240,9 +262,8 @@ def _exception_snapshot(
             current = None
         current_traceback = current.__traceback__ if current is not None else None
     try:
-        text = _bounded_text(
-            "".join(traceback.format_exception(*exc_info)).rstrip(),
-            EXCEPTION_MAX_TEXT_LENGTH_INT,
+        text = _bounded_traceback_text(
+            "".join(traceback.format_exception(*exc_info)).rstrip()
         )
     except Exception:
         text = "\n".join(
@@ -280,7 +301,7 @@ def make_event(
     exception, exception_text = _exception_snapshot(record.exc_info)
     if exception_text is None and record.exc_text:
         try:
-            exception_text = _bounded_text(str(record.exc_text), EXCEPTION_MAX_TEXT_LENGTH_INT)
+            exception_text = _bounded_traceback_text(str(record.exc_text))
         except Exception:
             exception_text = _safe_representation(record.exc_text)
     return Event(

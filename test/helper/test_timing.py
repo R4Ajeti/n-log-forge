@@ -182,3 +182,28 @@ def test_generator_decorators_and_empty_operations_are_rejected():
     for name in ("", "   ", None, 3):
         with pytest.raises(ValueError, match="non-empty"):
             timing.timed(name)
+
+
+def test_completed_scopes_leave_no_context_variables_behind():
+    def run():
+        for _ in range(3):
+            with timing.timed("work"):
+                pass
+        settled = len(contextvars.copy_context())
+        for _ in range(50):
+            with timing.timed("work"):
+                pass
+        return settled, len(contextvars.copy_context())
+
+    settled, after = contextvars.Context().run(run)
+    assert after == settled
+
+
+def test_scope_exit_matches_its_own_timer_and_rejects_an_unmatched_exit(clock):
+    outer, inner = timing.timed("outer"), timing.timed("inner")
+    with outer, inner, outer:
+        assert timing.capture_timing() == ("outer", 0)
+    assert timing.capture_timing() == (None, None)
+    with outer, pytest.raises(RuntimeError, match="no matching entry"):
+        inner.__exit__(None, None, None)
+    assert timing.capture_timing() == (None, None)

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "n-log-forge"
-version = "1.0.3"
+version = "1.0.4"
 description = "Cooperative structured Python logging with operation timing and optional isolated Sentry delivery"
 authors = [
     { name = "r!n0", email = "r4ajeti@gmail.com" }

@@ -8,7 +8,7 @@ from typing import Any
 
 from ..helper.event import validate_metadata
 from ..helper.normalization import normalize_logger_name
-from ..helper.source import resolve_caller
+from ..helper.source import logging_stacklevel, resolve_caller
 from ..helper.timing import Timed, TimerHandle, start_timer, timed
 from . import runtime
 
@@ -46,6 +46,7 @@ class Logger:
         level: int,
         msg: object,
         args: tuple[object, ...],
+        /,
         *,
         exc_info: Any = None,
         stack_info: bool = False,
@@ -63,36 +64,36 @@ class Logger:
             return
         logging.getLogger(name).log(
             level, msg, *args, exc_info=exc_info, stack_info=stack_info,
-            stacklevel=stacklevel + 2, extra=merged,
+            stacklevel=logging_stacklevel(stacklevel), extra=merged,
         )
 
-    def debug(self, msg: object, *args: object, **kwargs: Any) -> None:
+    def debug(self, /, msg: object, *args: object, **kwargs: Any) -> None:
         """Emit DEBUG with lazy formatting and structured keyword metadata."""
         self._emit(logging.DEBUG, msg, args, **kwargs)
 
-    def info(self, msg: object, *args: object, **kwargs: Any) -> None:
+    def info(self, /, msg: object, *args: object, **kwargs: Any) -> None:
         """Emit INFO with lazy formatting and structured keyword metadata."""
         self._emit(logging.INFO, msg, args, **kwargs)
 
-    def warning(self, msg: object, *args: object, **kwargs: Any) -> None:
+    def warning(self, /, msg: object, *args: object, **kwargs: Any) -> None:
         """Emit WARNING with lazy formatting and structured keyword metadata."""
         self._emit(logging.WARNING, msg, args, **kwargs)
 
     warn = warning
 
-    def error(self, msg: object, *args: object, **kwargs: Any) -> None:
+    def error(self, /, msg: object, *args: object, **kwargs: Any) -> None:
         """Emit ERROR; use exc_info=True to include a current exception."""
         self._emit(logging.ERROR, msg, args, **kwargs)
 
-    def critical(self, msg: object, *args: object, **kwargs: Any) -> None:
+    def critical(self, /, msg: object, *args: object, **kwargs: Any) -> None:
         """Emit CRITICAL with lazy formatting and structured keyword metadata."""
         self._emit(logging.CRITICAL, msg, args, **kwargs)
 
-    def exception(self, msg: object, *args: object, exc_info: Any = True, **kwargs: Any) -> None:
+    def exception(self, /, msg: object, *args: object, exc_info: Any = True, **kwargs: Any) -> None:
         """Emit ERROR with current exception information unless overridden."""
         self._emit(logging.ERROR, msg, args, exc_info=exc_info, **kwargs)
 
-    def log(self, level: int, msg: object, *args: object, **kwargs: Any) -> None:
+    def log(self, /, level: int, msg: object, *args: object, **kwargs: Any) -> None:
         """Emit a numeric severity in 1..50, including nonstandard severities."""
         self._emit(_severity(level), msg, args, **kwargs)
 

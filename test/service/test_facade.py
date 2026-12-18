@@ -360,3 +360,43 @@ def test_all_severity_methods_warn_alias_and_log_validation(
             logger.log(invalid, "invalid")  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="severity"):
             logger.isEnabledFor(invalid)  # type: ignore[arg-type]
+
+
+def test_metadata_may_use_names_of_private_call_parameters(
+    facade_harness: FacadeHarness,
+) -> None:
+    n_log_forge.configure(level="debug", rootHandlerPolicy="replace")
+    logger = n_log_forge.getLogger(facade_harness.name("metadata"))
+    for method in (
+        logger.debug, logger.info, logger.warning, logger.error, logger.critical, logger.exception
+    ):
+        method("Volume changed", level=5, self="speaker")
+    logger.log(logging.INFO, "Volume changed", self="speaker")
+
+    events = facade_harness.provider.events
+    assert [thaw(event.metadata) for event in events] == [
+        *[{"level": 5, "self": "speaker"}] * 6,
+        {"self": "speaker"},
+    ]
+    with pytest.raises(ValueError, match="'args' is reserved"):
+        logger.info("rejected", args=1)
+
+
+def test_stacklevel_ignores_the_wrapper_of_a_timed_function(
+    facade_harness: FacadeHarness,
+) -> None:
+    n_log_forge.configure(level="info", rootHandlerPolicy="replace")
+    named = n_log_forge.getLogger(facade_harness.name("timed"))
+
+    @named.timed("operation")
+    def helper(logger: facade_module.Logger) -> None:
+        logger.info("direct")
+        logger.info("caller", stacklevel=2)
+
+    for logger in (named, n_log_forge.logger):
+        helper(logger)
+        direct, caller = facade_harness.provider.events[-2:]
+        assert (direct.pathname, direct.function) == (__file__, "helper")
+        assert (caller.pathname, caller.function) == (
+            __file__, "test_stacklevel_ignores_the_wrapper_of_a_timed_function"
+        )

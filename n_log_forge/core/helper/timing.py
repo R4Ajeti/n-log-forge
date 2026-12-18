@@ -27,6 +27,11 @@ class _Entry:
 
 
 _stack: ContextVar[tuple[_Entry, ...]] = ContextVar("n_log_forge_timing", default=())
+# Contexts keep a strong reference to every variable set in them, so a variable per
+# ``Timed`` would outlive its scope. One shared variable holds all open scopes.
+_scopes: ContextVar[tuple[tuple[Timed, TimerHandle], ...]] = ContextVar(
+    "n_log_forge_scopes", default=()
+)
 
 
 def _operation_name(name: str) -> str:
@@ -74,13 +79,10 @@ class Timed:
 
     def __init__(self, name: str) -> None:
         self._name = _operation_name(name)
-        self._handles: ContextVar[tuple[TimerHandle, ...]] = ContextVar(
-            "n_log_forge_scope_handles", default=()
-        )
 
     def __enter__(self) -> TimerHandle:
         handle = start_timer(self._name)
-        self._handles.set((*self._handles.get(), handle))
+        _scopes.set((*_scopes.get(), (self, handle)))
         return handle
 
     def __exit__(
@@ -89,11 +91,14 @@ class Timed:
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        handles = self._handles.get()
-        if not handles:
-            raise RuntimeError("Timing context exit has no matching entry")
-        handles[-1].stop()
-        self._handles.set(handles[:-1])
+        scopes = _scopes.get()
+        for index in reversed(range(len(scopes))):
+            owner, handle = scopes[index]
+            if owner is self:
+                handle.stop()
+                _scopes.set(scopes[:index] + scopes[index + 1 :])
+                return
+        raise RuntimeError("Timing context exit has no matching entry")
 
     def __call__(self, function: _Function) -> _Function:
         if inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function):

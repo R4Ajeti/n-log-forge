@@ -71,3 +71,11 @@ def test_console_writes_current_stderr_and_preserves_external_stream(monkeypatch
     assert provider.flush(0)
     assert provider.close(0)
     assert not stream.closed
+
+
+def test_console_without_stderr_discards_output_and_still_completes(monkeypatch):
+    monkeypatch.setattr("sys.stderr", None)
+    provider = ConsoleProvider()
+    provider.emit(event())
+    assert provider.flush(0)
+    assert provider.close(0)
